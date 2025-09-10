@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Attendance Registration System</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      body {
+        font-family: "Poppins", sans-serif;
+        background: linear-gradient(135deg, #e9d8a6, #ee9b00);
+        padding: 2rem 1rem;
+        min-height: 100vh;
+        display: flex;
+        justify-content: center;
+      }
+      .container {
+        max-width: 1100px;
+        width: 100%;
+        padding: 2rem;
+        background: rgba(255, 255, 255, 0.8);
+        border-radius: 20px;
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.1);
+      }
+      h1 {
+        text-align: center;
+        color: #005f73;
+      }
+      #reader {
+        max-width: 400px;
+        margin: 1rem auto;
+      }
+      .result-box {
+        padding: 1rem;
+        margin: 1rem auto;
+        text-align: center;
+        border-radius: 10px;
+        font-weight: 500;
+      }
+      .result-box.success {
+        background: #e6f4ea;
+        border: 2px solid #43a047;
+        color: #2e7d32;
+      }
+      .result-box.error {
+        background: #ffebee;
+        border: 2px solid #d32f2f;
+        color: #c62828;
+      }
+      .table-container {
+        overflow-x: auto;
+        margin-top: 1rem;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      thead {
+        background: #005f73;
+        color: white;
+      }
+      th, td {
+        padding: 0.75rem;
+        text-align: center;
+        border: 1px solid #ddd;
+      }
+      tr:hover {
+        background: #f1f1f1;
+      }
+      .delete-btn {
+        padding: 0.4rem 0.8rem;
+        background: #d32f2f;
+        color: white;
+        border: none;
+        border-radius: 5px;
+        cursor: pointer;
+      }
+      #downloadBtn {
+        display: block;
+        margin: 1rem auto;
+        padding: 0.8rem 2rem;
+        background: #0a9396;
+        color: white;
+        border: none;
+        border-radius: 50px;
+        cursor: pointer;
+        font-weight: 600;
+      }
+      footer {
+        text-align: center;
+        margin-top: 1rem;
+      }
+    </style>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  </head>
+  <body>
+    <div class="container">
+      <h1>📋 Attendance System</h1>
+      <div id="reader"></div>
+      <div id="result" class="result-box">📷 Scan a QR code to record attendance.</div>
+
+      <div class="table-container">
+        <table id="attendanceTable">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Phone</th>
+              <th>National ID</th>
+              <th>Committee</th>
+              <th>Governorate</th>
+              <th>Scan Time</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="attendanceBody"></tbody>
+        </table>
+      </div>
+
+      <button id="downloadBtn">⬇️ Download Excel</button>
+      <footer>Responsible Manager: <b>Ahmed Abu Al-Nasr</b></footer>
+    </div>
+
+    <script>
+      const resultDiv = document.getElementById("result");
+      const tableBody = document.getElementById("attendanceBody");
+      const scannedIDs = new Set();
+
+      // --- Helper: Add row to table
+      function addRecordToTable(record) {
+        const row = document.createElement("tr");
+        row.innerHTML = `
+          <td>${record.name}</td>
+          <td>${record.phone}</td>
+          <td>${record.nationalId}</td>
+          <td>${record.committee}</td>
+          <td>${record.governorate}</td>
+          <td>${record.time}</td>
+          <td><button class="delete-btn" data-id="${record.nationalId}">Delete</button></td>
+        `;
+        tableBody.appendChild(row);
+      }
+
+      // --- Helper: Extract info from QR
+      function extractInfo(decodedText) {
+        const info = {};
+        const lines = decodedText.split(/\r?\n/);
+        const getValue = (label) => {
+          const line = lines.find((l) =>
+            l.trim().toLowerCase().startsWith(label.toLowerCase())
+          );
+          return line ? line.split(":")[1]?.trim() : "";
+        };
+        info.name = getValue("Name:");
+        info.phone = getValue("Phone:");
+        info.nationalId = getValue("National ID:") || getValue("ID:");
+        info.committee = getValue("Committee:");
+        info.governorate = getValue("Governorate:");
+        return info;
+      }
+
+      // --- Scan success
+      function onScanSuccess(decodedText) {
+        const { name, phone, nationalId, committee, governorate } = extractInfo(decodedText);
+        if (!nationalId) {
+          resultDiv.textContent = "⚠️ Invalid QR: No National ID found.";
+          resultDiv.className = "result-box error";
+          return;
+        }
+        if (scannedIDs.has(nationalId)) {
+          resultDiv.textContent = `⚠️ Duplicate: Already registered (ID: ${nationalId})`;
+          resultDiv.className = "result-box error";
+          return;
+        }
+
+        const newRecord = {
+          name,
+          phone,
+          nationalId,
+          committee,
+          governorate,
+          time: new Date().toLocaleString(),
+        };
+
+        fetch("https://script.google.com/macros/s/AKfycbxOn1QRO9qsOk2tTsUNN7h-7BouKQ0j88BHvXXO0kIFsRmrP0Xe7SCQIbAejrDvYCzd/exec", {
+          method: "POST",
+          body: JSON.stringify(newRecord),
+          headers: { "Content-Type": "application/json" },
+        })
+          .then((res) => res.text())
+          .then(() => {
+            scannedIDs.add(nationalId);
+            addRecordToTable(newRecord);
+            resultDiv.textContent = `✅ Attendance Recorded for ${name}`;
+            resultDiv.className = "result-box success";
+          })
+          .catch((err) => {
+            console.error(err);
+            resultDiv.textContent = "❌ Error saving to Google Sheet.";
+            resultDiv.className = "result-box error";
+          });
+      }
+
+      // --- Load existing data from sheet
+      function loadData() {
+        fetch("https://script.google.com/macros/s/AKfycbxOn1QRO9qsOk2tTsUNN7h-7BouKQ0j88BHvXXO0kIFsRmrP0Xe7SCQIbAejrDvYCzd/exec")
+          .then((res) => res.json())
+          .then((data) => {
+            tableBody.innerHTML = "";
+            scannedIDs.clear();
+            data.forEach((record) => {
+              scannedIDs.add(record["National ID"]);
+              addRecordToTable({
+                name: record["Name"],
+                phone: record["Phone"],
+                nationalId: record["National ID"],
+                committee: record["Committee"],
+                governorate: record["Governorate"],
+                time: record["Scan Time"],
+              });
+            });
+          })
+          .catch((err) => console.error("Error loading data:", err));
+      }
+
+      // --- Delete (local only for now)
+      tableBody.addEventListener("click", (e) => {
+        if (e.target.classList.contains("delete-btn")) {
+          const id = e.target.dataset.id;
+          e.target.closest("tr").remove();
+          scannedIDs.delete(id);
+          resultDiv.textContent = `✅ Record deleted locally (ID: ${id})`;
+          resultDiv.className = "result-box success";
+        }
+      });
+
+      // --- Download Excel
+      document.getElementById("downloadBtn").addEventListener("click", () => {
+        const table = document.getElementById("attendanceTable");
+        const wb = XLSX.utils.table_to_book(table, { sheet: "Attendance" });
+        XLSX.writeFile(wb, "attendance_records.xlsx");
+      });
+
+      // --- Init
+      document.addEventListener("DOMContentLoaded", () => {
+        loadData();
+        let scanner = new Html5QrcodeScanner("reader", { fps: 10, qrbox: 250 });
+        scanner.render(onScanSuccess);
+      });
+    </script>
+  </body>
+</html>
